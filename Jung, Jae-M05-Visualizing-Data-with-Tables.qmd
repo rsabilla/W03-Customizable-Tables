@@ -1,0 +1,300 @@
+---
+title: "M05: Visualizing Data with Tables"
+author: "Ron Stephen Sabilla"
+date: '`r format(Sys.time())`'
+format:
+  html:
+    toc: true
+    toc-depth: 4
+    toc-expand: 2
+    toc-location: right-body
+    toc-title: "Contents"
+    number-sections: true
+    code-link: true
+    code-fold: show
+    code-tools: true
+    code-overflow: wrap
+    theme: cosmo
+    highlight-style: github
+    df-print: paged
+    embed-resources: true
+editor: visual
+execute:
+  freeze: auto
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup
+#| include: false
+
+library(tidyverse)
+library(gt)
+library(gtExtras)
+library(scales)
+library(svglite)
+```
+
+# Essay: Reflections on Table-Based Data Visualization {#sec-essay}
+
+## Summary of What I Learned from the Videos {#sec-summary-videos}
+
+The videos this week introduced the **`gt`** and **`gtExtras`** packages in R as powerful tools for constructing publication-quality tables directly within a Quarto workflow. The core idea behind `gt` is that a table, like a ggplot, is built up in **layers** — you start with `gt()`, then progressively add formatting, labels, colors, footnotes, and source notes by piping additional functions.
+
+A few specific things stood out:
+
+- **Grammar of tables**: Just as `ggplot2` has a *grammar of graphics*, `gt` has a *grammar of tables* — every element (title, stub, column labels, body, footer) is a named part of the table object that you can target independently.
+- **Spanner labels**: The `tab_spanner()` function allows you to group related columns under a shared header, which dramatically reduces visual clutter.
+- **In-table sparklines**: `gtExtras` extends `gt` by embedding mini charts (sparklines, bar charts, bullet charts, density plots) directly inside table cells — combining the precision of a table with the pattern-recognition strengths of a chart.
+- **Color scales**: `gt_color_rows()` from `gtExtras` and `data_color()` from `gt` allow numeric columns to be conditionally colored, making high and low values immediately visible without requiring a separate chart.
+
+------------------------------------------------------------------------
+
+## What I Liked About `gt` and `gtExtras` {#sec-liked}
+
+::: {.callout-tip title="Top Features I Found Compelling"}
+Two features genuinely changed how I think about presenting data:
+
+1.  **`gtExtras` sparklines inside cells** — The ability to store a list of values per row and render a tiny inline sparkline transforms a static summary table into something almost interactive-feeling. For example, showing average monthly spend *and* a trend line in the same row is far more informative than two separate outputs.
+2.  **`gt_highlight_rows()` and `gt_color_rows()`** — These make it trivial to draw attention to the most important rows or flag outliers, without the cognitive overhead of a separate chart.
+:::
+
+Beyond those, I appreciated that `gt` handles **formatting concerns** that are easy to forget — currency symbols, decimal alignment, percentage signs, thousands separators — all with single function calls like `fmt_currency()` and `fmt_number()`. That kind of polish is what separates an exploratory analysis table from a report-ready one.
+
+------------------------------------------------------------------------
+
+## How Tables Complement Charts {#sec-tables-vs-charts}
+
+Tables and charts are not competitors — they are **complementary tools** that work best together.[^1]
+
+[^1]: This complementary relationship is discussed extensively in Schwabish, J. (2021). *Better Data Visualizations*. Columbia University Press.
+
+| What Charts Do Well | What Tables Do Well |
+|------------------------------------|------------------------------------|
+| Show trends and patterns over time | Show exact values |
+| Reveal distributions and outliers | Enable precise comparisons across many variables |
+| Communicate quickly at a glance | Serve readers who want to look up specific numbers |
+| Reduce cognitive load for simple messages | Support multiple simultaneous comparisons |
+
+: Complementary strengths of charts vs. tables
+
+A chart can tell a reader *"sales peaked in Q3,"* but it cannot easily tell them the exact value was **\$4,217,843**. A table can provide that precision, but a reader would struggle to spot the Q3 peak at a glance across twelve months of numbers. Used together — as `gtExtras` enables within a single table — you get both.
+
+------------------------------------------------------------------------
+
+## When I Would Prefer Tables Over Charts {#sec-when-tables}
+
+I would reach for a table over a chart in the following circumstances:
+
+1.  **Exact values matter** — When the audience needs to reference specific numbers (e.g., a budget report, a regression coefficient table), a chart's approximate read is insufficient.
+2.  **Many variables per observation** — Plotting 8+ variables per group becomes visually overwhelming; a well-formatted table handles this gracefully.
+3.  **Heterogeneous units** — When columns have different units (dollars, percentages, counts, dates), combining them in a single chart requires awkward dual axes; a table handles mixed units naturally.
+4.  **Formal reporting contexts** — Academic papers, policy briefs, and financial reports have strong norms around tabular presentation. A chart may feel out of place or less credible.
+5.  **Small datasets** — When there are only 5–10 observations, the visual complexity of a chart adds no value over listing the numbers clearly.
+
+> *"A table is a precise instrument. A chart is a persuasive one. Great data communication knows when to use which."*
+
+------------------------------------------------------------------------
+
+# Descriptive Statistics Table Using `gt` and `gtExtras` {#sec-table}
+
+## Data and Variable Selection {#sec-data}
+
+For this exercise I use a **synthetic customer dataset** modeled after the course lecture data. The variables of interest are:
+
+- `region` — geographic segment (North, South, East, West)
+- `monthly_spend` — average monthly spend in dollars
+- `tenure` — months as a customer
+- `num_products` — number of products held
+- `churn` — whether the customer churned (0/1)
+
+```{r}
+#| label: generate-data
+#| code-fold: show
+
+set.seed(2024)
+n <- 600
+
+customer_data <- tibble(
+  customer_id   = 1:n,
+  region        = sample(c("North", "South", "East", "West"), n,
+                         replace = TRUE, prob = c(0.28, 0.22, 0.26, 0.24)),
+  gender        = sample(c("Male", "Female"), n, replace = TRUE),
+  tenure        = round(runif(n, 1, 72)),
+  num_products  = sample(1:5, n, replace = TRUE),
+  monthly_spend = round(40 + 2.8 * tenure + 12 * num_products + rnorm(n, 0, 25), 2),
+  churn         = rbinom(n, 1, prob = plogis(-1.5 + 0.008 * tenure - 0.3 * num_products))
+)
+
+glimpse(customer_data)
+```
+
+------------------------------------------------------------------------
+
+## Data Wrangling: Summary by Region {#sec-wrangle}
+
+```{r}
+#| label: wrangle
+#| code-fold: show
+
+summary_tbl <- customer_data |>
+  group_by(region) |>
+  summarise(
+    n_customers   = n(),
+    avg_spend     = mean(monthly_spend),
+    median_spend  = median(monthly_spend),
+    sd_spend      = sd(monthly_spend),
+    avg_tenure    = mean(tenure),
+    avg_products  = mean(num_products),
+    churn_rate    = mean(churn),
+    spend_list    = list(monthly_spend),        # for sparkline
+    .groups       = "drop"
+  ) |>
+  arrange(desc(avg_spend))
+
+summary_tbl
+```
+
+------------------------------------------------------------------------
+
+## The `gt` + `gtExtras` Table {#sec-gt-table}
+
+```{r}
+#| label: gt-table
+#| code-fold: show
+
+summary_tbl |>
+  gt(rowname_col = "region") |>
+
+  # ── Titles ──────────────────────────────────────────────────────────────
+  tab_header(
+    title    = md("**Customer Summary by Region**"),
+    subtitle = md("*Descriptive statistics and spend distribution — Synthetic MSDM Dataset, 2024*")
+  ) |>
+
+  # ── Stub head label ─────────────────────────────────────────────────────
+  tab_stubhead(label = md("**Region**")) |>
+
+  # ── Spanner column labels ────────────────────────────────────────────────
+  tab_spanner(
+    label   = md("**Spend (USD/mo)**"),
+    columns = c(avg_spend, median_spend, sd_spend)
+  ) |>
+  tab_spanner(
+    label   = md("**Customer Profile**"),
+    columns = c(avg_tenure, avg_products, churn_rate)
+  ) |>
+  tab_spanner(
+    label   = md("**Distribution**"),
+    columns = spend_list
+  ) |>
+
+  # ── Column labels ────────────────────────────────────────────────────────
+  cols_label(
+    n_customers  = md("**N**"),
+    avg_spend    = md("**Mean**"),
+    median_spend = md("**Median**"),
+    sd_spend     = md("**SD**"),
+    avg_tenure   = md("**Avg. Tenure (mo)**"),
+    avg_products = md("**Avg. Products**"),
+    churn_rate   = md("**Churn Rate**"),
+    spend_list   = md("**Spend Sparkline**")
+  ) |>
+
+  # ── Number formatting ────────────────────────────────────────────────────
+  fmt_currency(
+    columns  = c(avg_spend, median_spend, sd_spend),
+    currency = "USD",
+    decimals = 2
+  ) |>
+  fmt_number(
+    columns  = c(avg_tenure, avg_products),
+    decimals = 2
+  ) |>
+  fmt_percent(
+    columns  = churn_rate,
+    decimals = 1
+  ) |>
+  fmt_integer(
+    columns = n_customers
+  ) |>
+
+  # ── Sparklines via gtExtras ──────────────────────────────────────────────
+  gt_plt_dist(
+    column     = spend_list,
+    type       = "density",
+    fill_color = "#3182bd",
+    line_color = "#08519c"
+  ) |>
+
+  # ── Color scale on avg_spend ─────────────────────────────────────────────
+  gt_color_rows(
+    columns  = avg_spend,
+    palette  = c("#deebf7", "#08519c"),
+    domain   = NULL
+  ) |>
+
+  # ── Color scale on churn_rate ────────────────────────────────────────────
+  gt_color_rows(
+    columns  = churn_rate,
+    palette  = c("#e5f5e0", "#a50f15"),
+    domain   = NULL
+  ) |>
+
+  # ── Footnotes ────────────────────────────────────────────────────────────
+  tab_footnote(
+    footnote = md("*Churn Rate* is the proportion of customers who churned within the observation window."),
+    locations = cells_column_labels(columns = churn_rate)
+  ) |>
+  tab_footnote(
+    footnote = "SD = Standard Deviation of monthly spend within the region.",
+    locations = cells_column_labels(columns = sd_spend)
+  ) |>
+  tab_footnote(
+    footnote = "Density sparklines show the full distribution of individual monthly spend values.",
+    locations = cells_column_labels(columns = spend_list)
+  ) |>
+
+  # ── Source note ──────────────────────────────────────────────────────────
+  tab_source_note(
+    source_note = md("**Source:** Synthetic MSDM customer dataset generated for M05 assignment. N = 600 observations.")
+  ) |>
+
+  # ── Table options ────────────────────────────────────────────────────────
+  tab_options(
+    table.font.size          = px(13),
+    heading.title.font.size  = px(18),
+    heading.subtitle.font.size = px(13),
+    column_labels.font.weight  = "bold",
+    stub.font.weight           = "bold",
+    row.striping.include_table_body = TRUE,
+    table.border.top.color   = "#3182bd",
+    table.border.top.width   = px(3)
+  )
+```
+
+------------------------------------------------------------------------
+
+## Why This Table Is Worth Adding to the MSDM Project {#sec-justification}
+
+::: {.callout-important title="Relevance to the MSDM Written Report and Presentation"}
+This table serves at least three functions that a chart alone cannot:
+
+1.  **Precise regional benchmarks** — Stakeholders reading the written report can look up exact average spend, tenure, and churn figures by region without hunting through separate charts.
+2.  **In-table distribution curves** — The density sparklines in the rightmost column communicate spend variability *within* each region at a glance, replacing what would otherwise require four separate histogram panels.
+3.  **Dual-encoding with color** — The blue gradient on mean spend and the red gradient on churn rate allow a reader to immediately rank regions on the two most decision-relevant dimensions — without requiring any prior familiarity with the data.
+:::
+
+In a **presentation context**, this table can replace an entire slide deck section. Rather than cycling through four bar charts (spend, tenure, products, churn), the audience sees one dense but readable summary that respects their time and expertise.
+
+For the **written report**, the table satisfies APA and professional reporting norms around descriptive statistics while adding the visual richness that `gt` and `gtExtras` make possible. It is self-contained: titles, subtitles, footnotes, and a source note mean the table can stand alone as an exhibit without requiring surrounding prose to explain its contents.
+
+------------------------------------------------------------------------
+
+# Appendix {#sec-appendix .appendix}
+
+## GitHub Repository Links {#sec-github}
+
+- QMD File: <https://github.com/yourusername/your-repo/blob/main/M05/yourfile.qmd>
+- Rendered HTML: <https://github.com/yourusername/your-repo/blob/main/M05/yourfile.html>
