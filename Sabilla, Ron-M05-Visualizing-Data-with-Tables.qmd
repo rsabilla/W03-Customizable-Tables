@@ -296,5 +296,5 @@ For the **written report**, the table satisfies APA and professional reporting n
 
 ## GitHub Repository Links {#sec-github}
 
-- QMD File: <https://github.com/yourusername/your-repo/blob/main/M05/yourfile.qmd>
-- Rendered HTML: <https://github.com/yourusername/your-repo/blob/main/M05/yourfile.html>
+- Github Repo: <https://github.com/rsabilla/W03-Customizable-Tables.git>
+- Github Page: <https://rsabilla.github.io/W03-Customizable-Tables/>
